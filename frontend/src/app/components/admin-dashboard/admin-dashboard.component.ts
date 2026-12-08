@@ -275,9 +275,16 @@ export class AdminDashboardComponent implements OnInit {
       return;
     }
     this.creationOrganismeEnCours = r.public_id;
+    // Comme partout dans cet écran, la vue est rafraîchie à la main après la réponse :
+    // sans cela l'organisme créé restait invisible et « Valider » grisé.
     this.api
       .createOrganisme(nom)
-      .pipe(finalize(() => (this.creationOrganismeEnCours = null)))
+      .pipe(
+        finalize(() => {
+          this.creationOrganismeEnCours = null;
+          this.cdr.detectChanges();
+        })
+      )
       .subscribe({
         next: ({ organisme, statut }) => {
           if (!this.organismes.some((o) => o.id_organisme === organisme.id_organisme)) {
@@ -293,9 +300,11 @@ export class AdminDashboardComponent implements OnInit {
             existant: `« ${organisme.nom_organisme} » était déjà dans le référentiel : il a été sélectionné.`,
           };
           this.toast.success(messages[statut], 'Organisme');
+          this.cdr.detectChanges();
         },
         error: (err) => {
           this.toast.error(err?.error?.detail || 'Création de l’organisme impossible.', 'Organisme');
+          this.cdr.detectChanges();
         },
       });
   }
@@ -878,7 +887,12 @@ export class AdminDashboardComponent implements OnInit {
     this.userOrganismeSaving = true;
     this.api
       .setUserOrganisme(this.selectedUserAccessSub, org.id_organisme)
-      .pipe(finalize(() => (this.userOrganismeSaving = false)))
+      .pipe(
+        finalize(() => {
+          this.userOrganismeSaving = false;
+          this.cdr.detectChanges();
+        })
+      )
       .subscribe({
         next: (res) => {
           if (this.userAccessData) {
@@ -886,9 +900,11 @@ export class AdminDashboardComponent implements OnInit {
           }
           this.userOrganismeChoisi = null;
           this.toast.success(`Compte rattaché à ${res.organisme.nom_organisme}.`, 'Organisme');
+          this.cdr.detectChanges();
         },
         error: (err) => {
           this.toast.error(err?.error?.detail || 'Rattachement impossible.', 'Organisme');
+          this.cdr.detectChanges();
         },
       });
   }
