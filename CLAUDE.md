@@ -480,6 +480,17 @@ demandes déposées avant ce contrôle.
 Un contrôle qui échoue (Keycloak ou base historique injoignable) ne bloque pas
 l'inscription : il est journalisé, et le 409 de la validation reste le dernier filet.
 
+**Un organisme tapé hors liste n'est pas un organisme.** « Ajouter votre organisme » envoie un
+nom sans `id_organisme` ; il est gardé dans `RegistrationRequest.organisme_saisi` (affiché
+« (hors liste) » dans les courriels via `organisme_libelle`), mais ne donne ni ligne
+`bib_organismes` ni groupe Keycloak. Le super-admin le rapproche du référentiel à la
+validation : `super-approve/` exige, pour toute demande sans organisme du référentiel,
+`id_organisme` ou `sans_organisme: true`, et l'organisme choisi remplace celui de la demande
+**avant** l'écriture historique. Pour les comptes déjà créés sans organisme,
+`PUT /api/admin/users/<sub>/organisme/` (`services/rattachement_organisme.py`) écrit
+`t_roles.id_organisme` puis remplace le groupe `/organismes/<slug>` — un compte n'a qu'un
+organisme. L'écran est dans l'onglet « Droits d'accès ».
+
 Les demandes d'accès ultérieures d'un utilisateur déjà inscrit réutilisent `AccessRequestItem`
 avec `origin=additional` (`create_additional_access_request`), sans `RegistrationRequest`.
 

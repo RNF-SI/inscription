@@ -326,6 +326,12 @@ class KeycloakAdminClient:
         """
         Crée la chaîne root/seg1/seg2/... et retourne l'id du groupe feuille.
         last_attributes: attributs Keycloak à fusionner sur le dernier segment uniquement.
+
+        Un échec de l'écriture des attributs lève ``KeycloakAdminError`` : un groupe
+        ``/organismes/<slug>`` sans ``id_organisme`` ni ``nom_organisme`` laisse les
+        applications qui les lisent (CICADA) sans organisme pour ses membres. Lever
+        fait annuler la validation ou le rattachement en cours par ``atomic_mirror``,
+        au lieu d'y rattacher un compte.
         """
         parent_id = self.ensure_root(root_name)
         current_id = parent_id
@@ -340,7 +346,7 @@ class KeycloakAdminClient:
                 attrs = {k: [str(v)] for k, v in last_attributes.items() if v is not None}
                 r = self._put(f"/groups/{current_id}", json={"name": seg, "attributes": attrs})
                 if r.status_code not in (200, 204):
-                    logger.warning("group attributes update: %s %s", r.status_code, r.text[:300])
+                    raise KeycloakAdminError(f"group_attributes:{r.status_code}:{r.text[:200]}")
         return current_id
 
     def ensure_organisme_group(self, slug: str, id_organisme: int, nom_organisme: str, uuid_organisme: str) -> str:

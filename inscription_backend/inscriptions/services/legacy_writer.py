@@ -295,6 +295,19 @@ def update_role_profile(id_role: int, **values) -> None:
     )
 
 
+def update_role_organisme(id_role: int, id_organisme: int) -> None:
+    """Rattache un compte à un organisme de ``bib_organismes``.
+
+    Hors de ``UPDATABLE_PROFILE_COLUMNS`` à dessein : l'usager ne choisit pas son
+    organisme, seul un super-admin le fait. La chaîne de triggers de ``t_roles``
+    propage la nouvelle valeur aux bases satellites, comme pour toute modification.
+    """
+    _execute(
+        "UPDATE utilisateurs.t_roles SET id_organisme = %s WHERE id_role = %s",
+        [id_organisme, id_role],
+    )
+
+
 def deactivate_role(id_role: int) -> None:
     """Désactive un compte sans le supprimer (les lignes liées restent en place)."""
     _execute("UPDATE utilisateurs.t_roles SET active = false WHERE id_role = %s", [id_role])

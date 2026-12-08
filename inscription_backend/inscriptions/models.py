@@ -135,6 +135,12 @@ class RegistrationRequest(models.Model):
     first_name = models.CharField(max_length=200)
     last_name = models.CharField(max_length=200)
     organisme = models.ForeignKey(Organisme, null=True, blank=True, on_delete=models.SET_NULL)
+    # Nom tapé dans « Ajouter votre organisme » quand la structure n'était pas dans la
+    # liste. Ce n'est pas un organisme : il n'a pas d'id_organisme, donc ni ligne
+    # bib_organismes ni groupe Keycloak. Il sert au super-admin, qui choisit à la
+    # validation l'organisme du référentiel qui lui correspond — ou valide sans, en
+    # connaissance de cause. Sans ce champ, le texte était perdu dès l'envoi.
+    organisme_saisi = models.CharField(max_length=500, blank=True)
     remarks = models.TextField(blank=True)
     champs_addi = models.JSONField(default=dict, blank=True)
     reserve_codes = models.JSONField(default=list, blank=True)
@@ -145,6 +151,18 @@ class RegistrationRequest(models.Model):
     class Meta:
         db_table = "inscription_registration_request"
         ordering = ["-created_at"]
+
+    @property
+    def organisme_libelle(self) -> str:
+        """Organisme tel qu'il doit être lu dans un courriel ou une liste.
+
+        Un nom saisi hors liste est signalé comme tel : le lecteur doit savoir qu'il
+        ne désigne encore aucun organisme du référentiel.
+        """
+        if self.organisme is not None:
+            return self.organisme.nom_organisme
+        saisi = (self.organisme_saisi or "").strip()
+        return f"{saisi} (hors liste)" if saisi else ""
 
 
 class AccessRequestItem(models.Model):

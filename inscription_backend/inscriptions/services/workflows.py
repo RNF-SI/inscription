@@ -14,6 +14,7 @@ from inscriptions.models import (
     AccessRequestItem,
     Application,
     AuditLog,
+    Organisme,
     RegistrationRequest,
     ReserveReferentRequest,
     Reserve,
@@ -91,7 +92,7 @@ def on_registration_created(registration: RegistrationRequest) -> None:
     _notify_super_admins(
         title="Nouvelle demande d'inscription",
         body=(
-            f"{user_label(UserInfo(sub='', email=registration.email, username=registration.username, first_name=registration.first_name, last_name=registration.last_name, organisme=registration.organisme.nom_organisme if registration.organisme else ''))} "
+            f"{user_label(UserInfo(sub='', email=registration.email, username=registration.username, first_name=registration.first_name, last_name=registration.last_name, organisme=registration.organisme_libelle))} "
             "a soumis une demande d'inscription."
         ),
     )
@@ -114,9 +115,26 @@ class CompteDejaExistant(Exception):
 
 
 @transaction.atomic
-def super_admin_approve(registration: RegistrationRequest, actor_sub: str) -> None:
+def super_admin_approve(
+    registration: RegistrationRequest,
+    actor_sub: str,
+    *,
+    organisme: Organisme | None = None,
+) -> None:
+    """Valide une demande d'inscription.
+
+    ``organisme`` est l'organisme du référentiel retenu par le super-admin, le plus
+    souvent pour une demande dont la personne a tapé le nom faute de le trouver dans
+    la liste. Il remplace celui de la demande **avant** toute écriture : c'est lui qui
+    part dans ``t_roles.id_organisme`` et dans le groupe ``/organismes/<slug>``. Le
+    nom saisi reste sur la demande, pour l'``AuditLog``.
+    """
     if registration.status != RegistrationRequest.STATUS_PENDING_SUPER:
         raise ValueError("invalid_status")
+    organisme_avant = registration.organisme_libelle
+    if organisme is not None and organisme.pk != registration.organisme_id:
+        registration.organisme = organisme
+        registration.save(update_fields=["organisme", "updated_at"])
     kc = KeycloakAdminClient()
     conflit = comptes_existants.compte_existant(
         email=registration.email, identifiant=registration.username, kc=kc
@@ -242,7 +260,15 @@ def super_admin_approve(registration: RegistrationRequest, actor_sub: str) -> No
             "Inscription validée",
             "Vos demandes d'accès aux applications sont en cours de traitement.",
         )
-        _log(actor_sub, "super_admin_approve", {"registration": str(registration.public_id)})
+        _log(
+            actor_sub,
+            "super_admin_approve",
+            {
+                "registration": str(registration.public_id),
+                "organisme_demande": organisme_avant,
+                "id_organisme": registration.organisme_id,
+            },
+        )
 
         if not registration.items.filter(origin=AccessRequestItem.ORIGIN_REGISTRATION).exists():
             _cleanup_completed_registration(registration, actor_sub=actor_sub)

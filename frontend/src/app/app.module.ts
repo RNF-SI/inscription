@@ -53,6 +53,7 @@ import { MoncompteComponent } from './components/moncompte/moncompte.component';
 import { SearchPipe } from './pipes/search.pipe';
 import { AuthCallbackComponent } from './components/auth-callback/auth-callback.component';
 import { AdminDashboardComponent } from './components/admin-dashboard/admin-dashboard.component';
+import { OrganismePickerComponent } from './components/organisme-picker/organisme-picker.component';
 import { NotificationsComponent } from './components/notifications/notifications.component';
 import { NotificationBadgeService } from './core/services/notification-badge.service';
 import { InscriptionNotificationBadgeService } from './services/inscription-notification-badge.service';
@@ -70,6 +71,7 @@ import { PageTitleStrategy } from './services/page-title.strategy';
     MoncompteComponent,
     AuthCallbackComponent,
     AdminDashboardComponent,
+    OrganismePickerComponent,
     NotificationsComponent,
     // Socle internalisé (ex-sous-module home-rnf), cf. src/app/core
     NavHomeComponent,

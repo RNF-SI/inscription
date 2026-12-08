@@ -214,10 +214,34 @@ export interface UserApplicationAccessRowDto {
   pending_request: boolean;
 }
 
+export interface OrganismeRefDto {
+  /** null quand le groupe Keycloak ne correspond à aucun organisme du référentiel. */
+  id_organisme: number | null;
+  nom_organisme: string;
+}
+
 export interface UserApplicationAccessDto {
   user: KeycloakUserSuggestionDto;
+  organisme: OrganismeRefDto | null;
   applications: UserApplicationAccessRowDto[];
 }
+
+export interface AdminRegistrationDto {
+  public_id: string;
+  status: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  fonction: string;
+  /** Organisme du référentiel, vide si la personne a tapé un nom hors liste. */
+  organisme: string;
+  id_organisme: number | null;
+  /** Nom tapé dans « Ajouter votre organisme », à rapprocher du référentiel. */
+  organisme_saisi: string;
+}
+
+/** Choix du super-admin pour une demande sans organisme du référentiel. */
+export type SuperApproveOrganisme = { id_organisme: number } | { sans_organisme: true };
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -332,34 +356,26 @@ export class ApiService {
     });
   }
 
-  getAdminRegistrations(): Observable<
-    {
-      public_id: string;
-      status: string;
-      email: string;
-      first_name: string;
-      last_name: string;
-      fonction: string;
-      organisme: string;
-    }[]
-  > {
-    return this.http.get<
-      {
-        public_id: string;
-        status: string;
-        email: string;
-        first_name: string;
-        last_name: string;
-        fonction: string;
-        organisme: string;
-      }[]
-    >(
-      `${environment.apiUrl}/admin/registration-requests/`
+  getAdminRegistrations(): Observable<AdminRegistrationDto[]> {
+    return this.http.get<AdminRegistrationDto[]>(`${environment.apiUrl}/admin/registration-requests/`);
+  }
+
+  superApprove(publicId: string, organisme?: SuperApproveOrganisme): Observable<unknown> {
+    return this.http.post(
+      `${environment.apiUrl}/admin/registration-requests/${publicId}/super-approve/`,
+      organisme || {}
     );
   }
 
-  superApprove(publicId: string): Observable<unknown> {
-    return this.http.post(`${environment.apiUrl}/admin/registration-requests/${publicId}/super-approve/`, {});
+  getOrganismes(): Observable<OrganismeRefDto[]> {
+    return this.http.get<OrganismeRefDto[]>(`${environment.apiUrl}/organismes/`);
+  }
+
+  setUserOrganisme(userSub: string, idOrganisme: number): Observable<{ organisme: OrganismeRefDto }> {
+    return this.http.put<{ organisme: OrganismeRefDto }>(
+      `${environment.apiUrl}/admin/users/${encodeURIComponent(userSub)}/organisme/`,
+      { id_organisme: idOrganisme }
+    );
   }
 
   superReject(publicId: string, note?: string): Observable<unknown> {

@@ -60,7 +60,7 @@ def registration_info_rows(registration: RegistrationRequest) -> list[tuple[str,
         ("E-mail", registration.email),
         ("Identifiant", registration.username),
         ("Fonction", (registration.remarks or "").strip() or "—"),
-        ("Organisme", registration.organisme.nom_organisme if registration.organisme else "—"),
+        ("Organisme", registration.organisme_libelle or "—"),
         ("Date de la demande", _format_dt(registration.created_at)),
         ("Référence", str(registration.public_id)),
     ]
@@ -302,7 +302,7 @@ def registration_submitted_user_email(registration: RegistrationRequest) -> tupl
 
 
 def _registration_user_label(registration: RegistrationRequest) -> str:
-    org = registration.organisme.nom_organisme if registration.organisme else ""
+    org = registration.organisme_libelle
     return user_label(
         UserInfo(
             sub=str(registration.public_id),

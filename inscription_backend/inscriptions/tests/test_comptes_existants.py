@@ -200,7 +200,9 @@ class ValidationSuperAdminTests(BaseApiTestCase):
         with mock.patch.object(workflows, "KeycloakAdminClient", return_value=kc), \
              mock.patch.object(comptes_existants, "legacy_writer", FauxLegacy(actif=False)):
             reponse = self.client.post(
-                f"/api/admin/registration-requests/{reg.public_id}/super-approve/"
+                f"/api/admin/registration-requests/{reg.public_id}/super-approve/",
+                {"sans_organisme": True},
+                format="json",
             )
         self.assertEqual(reponse.status_code, status.HTTP_409_CONFLICT)
         self.assertIn("Mot de passe oublié", reponse.json()["detail"])

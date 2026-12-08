@@ -13,7 +13,7 @@ from inscriptions.services import mirror
 logger = logging.getLogger(__name__)
 
 
-def _organisme_slug(org: Organisme) -> str:
+def organisme_slug(org: Organisme) -> str:
     if org.keycloak_slug:
         return org.keycloak_slug
     return slugify(org.nom_organisme)[:200] or f"org-{org.pk}"
@@ -28,7 +28,7 @@ def provision_user_groups_after_super_approval(
         logger.info("Keycloak sync désactivé, skip provisioning groupes")
         return
     if registration.organisme:
-        slug = _organisme_slug(registration.organisme)
+        slug = organisme_slug(registration.organisme)
         gid = kc.ensure_organisme_group(
             slug,
             registration.organisme.id_organisme,

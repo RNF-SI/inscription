@@ -230,6 +230,17 @@ def update_legacy_profile(kc: KeycloakAdminClient, user_sub: str, **fields) -> N
     legacy_writer.update_role_profile(id_role, **fields)
 
 
+def legacy_set_organisme(kc: KeycloakAdminClient, user_sub: str, id_organisme: int) -> None:
+    """Répercute le rattachement d'un compte à un organisme."""
+    if not legacy_writer.is_enabled():
+        return
+    id_role = legacy_id_role_for(kc, user_sub)
+    if id_role is None:
+        logger.warning("Organisme non répercuté : aucun id_role historique pour %s", user_sub)
+        return
+    legacy_writer.update_role_organisme(id_role, id_organisme)
+
+
 def _sync_reserve_membership(kc: KeycloakAdminClient, user_sub: str, code: str, *, present: bool) -> None:
     id_role = legacy_id_role_for(kc, user_sub)
     if id_role is None:

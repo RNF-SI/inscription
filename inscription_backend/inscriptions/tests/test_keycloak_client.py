@@ -85,3 +85,29 @@ class KeycloakNetworkErrorTests(SimpleTestCase):
             with patch("inscriptions.keycloak_client.requests.post") as post:
                 post.side_effect = requests.ConnectionError("injoignable")
                 self.assertIsNone(fetch_user_info("un-sub"))
+
+
+class KeycloakOrganismeGroupTests(SimpleTestCase):
+    def _kc(self, put_status):
+        kc = KeycloakAdminClient()
+        kc.ensure_root = MagicMock(return_value="root-id")
+        kc.get_subgroups = MagicMock(return_value=[{"id": "gid-rnf", "name": "rnf"}])
+        kc._put = MagicMock(return_value=MagicMock(status_code=put_status, text="boom"))
+        return kc
+
+    def test_attributs_ecrits_sur_le_groupe(self):
+        kc = self._kc(204)
+        self.assertEqual(kc.ensure_organisme_group("rnf", 12, "RNF", "uuid-rnf"), "gid-rnf")
+        kc._put.assert_called_once_with(
+            "/groups/gid-rnf",
+            json={
+                "name": "rnf",
+                "attributes": {"id_organisme": ["12"], "nom_organisme": ["RNF"], "uuid_organisme": ["uuid-rnf"]},
+            },
+        )
+
+    def test_echec_des_attributs_leve_une_erreur(self):
+        """Un groupe d'organisme sans ses attributs ne doit pas recevoir de membre."""
+        kc = self._kc(500)
+        with self.assertRaises(KeycloakAdminError):
+            kc.ensure_organisme_group("rnf", 12, "RNF", "uuid-rnf")

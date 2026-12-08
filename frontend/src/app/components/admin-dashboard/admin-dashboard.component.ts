@@ -4,6 +4,7 @@ import { forkJoin, of } from 'rxjs';
 import { catchError, finalize, map, switchMap } from 'rxjs/operators';
 import { ImageCroppedEvent, base64ToFile } from 'ngx-image-cropper';
 import {
+  AdminRegistrationDto,
   AdminReserveMemberRemovalRequestDto,
   AdminReserveReferentRequestDto,
   ApiService,
@@ -11,6 +12,7 @@ import {
   ApplicationDto,
   ApplicationMemberDto,
   KeycloakUserSuggestionDto,
+  OrganismeRefDto,
   ReferentReserveMembersRowDto,
   SynchroRadisEtatDto,
   SynchroRadisPassageDto,
@@ -56,15 +58,14 @@ export class AdminDashboardComponent implements OnInit {
     referentiel: false,
   };
   isSuperAdmin = false;
-  registrations: {
-    public_id: string;
-    status: string;
-    email: string;
-    first_name: string;
-    last_name: string;
-    fonction: string;
-    organisme: string;
-  }[] = [];
+  registrations: AdminRegistrationDto[] = [];
+  /** Référentiel des organismes, chargé à la demande pour les choix ci-dessous. */
+  organismes: OrganismeRefDto[] = [];
+  private organismesChargement = false;
+  /** Organisme retenu par le super-admin pour une demande qui n'en a pas. */
+  registrationOrganismeById: Record<string, OrganismeRefDto | null> = {};
+  /** Validation sans organisme confirmée explicitement. */
+  registrationSansOrganismeById: Record<string, boolean> = {};
   pending: {
     kind: string;
     item_id: number;
@@ -113,6 +114,8 @@ export class AdminDashboardComponent implements OnInit {
   userAccessDraft: Record<string, boolean> = {};
   userAccessSaving = false;
   userAccessLoadError = '';
+  userOrganismeChoisi: OrganismeRefDto | null = null;
+  userOrganismeSaving = false;
   catalogApplications: ApplicationDto[] = [];
   catalogCountsRefreshing = false;
   catalogCountsRefreshError = '';
@@ -228,13 +231,40 @@ export class AdminDashboardComponent implements OnInit {
     return !!memberSub && memberSub !== this.currentUserSub;
   }
 
-  approveReg(id: string) {
+  /** Une demande sans organisme du référentiel attend un choix explicite du validateur. */
+  registrationOrganismeAChoisir(r: AdminRegistrationDto): boolean {
+    return r.id_organisme === null || r.id_organisme === undefined;
+  }
+
+  canApproveRegistration(r: AdminRegistrationDto): boolean {
+    return (
+      !this.registrationOrganismeAChoisir(r) ||
+      !!this.registrationOrganismeById[r.public_id] ||
+      !!this.registrationSansOrganismeById[r.public_id]
+    );
+  }
+
+  onRegistrationOrganismeChoisi(publicId: string, org: OrganismeRefDto | null): void {
+    this.registrationOrganismeById[publicId] = org;
+    if (org) {
+      this.registrationSansOrganismeById[publicId] = false;
+    }
+  }
+
+  approveReg(r: AdminRegistrationDto) {
+    const id = r.public_id;
     const key = `${id}:approve`;
-    if (this.registrationActionLoadingKey) {
+    if (this.registrationActionLoadingKey || !this.canApproveRegistration(r)) {
       return;
     }
+    const choisi = this.registrationOrganismeById[id];
+    const organisme = !this.registrationOrganismeAChoisir(r)
+      ? undefined
+      : choisi && choisi.id_organisme !== null
+        ? { id_organisme: choisi.id_organisme }
+        : { sans_organisme: true as const };
     this.registrationActionLoadingKey = key;
-    this.api.superApprove(id).subscribe({
+    this.api.superApprove(id, organisme).subscribe({
       next: () => this.loadRequestsTab(true),
       error: (err) => {
         // L'échec était muet : le refus d'un doublon (409) ou une erreur Keycloak
@@ -664,6 +694,9 @@ export class AdminDashboardComponent implements OnInit {
       )
       .subscribe(({ regs, pend, validationApps, reserveRemoval, reserveReferentRequests }) => {
         this.registrations = regs;
+        if (regs.some((r) => r.status === 'pending_super' && this.registrationOrganismeAChoisir(r))) {
+          this.chargerOrganismes();
+        }
         this.pending = pend;
         this.validationApplications = validationApps;
         this.reserveRemovalRequests = reserveRemoval;
@@ -771,6 +804,46 @@ export class AdminDashboardComponent implements OnInit {
       });
   }
 
+  private chargerOrganismes(): void {
+    if (this.organismes.length || this.organismesChargement) {
+      return;
+    }
+    this.organismesChargement = true;
+    this.api
+      .getOrganismes()
+      .pipe(
+        catchError(() => of([] as OrganismeRefDto[])),
+        finalize(() => (this.organismesChargement = false))
+      )
+      .subscribe((rows) => {
+        this.organismes = rows || [];
+        this.cdr.detectChanges();
+      });
+  }
+
+  saveUserOrganisme(): void {
+    const org = this.userOrganismeChoisi;
+    if (!this.selectedUserAccessSub || !org || org.id_organisme === null || this.userOrganismeSaving) {
+      return;
+    }
+    this.userOrganismeSaving = true;
+    this.api
+      .setUserOrganisme(this.selectedUserAccessSub, org.id_organisme)
+      .pipe(finalize(() => (this.userOrganismeSaving = false)))
+      .subscribe({
+        next: (res) => {
+          if (this.userAccessData) {
+            this.userAccessData = { ...this.userAccessData, organisme: res.organisme };
+          }
+          this.userOrganismeChoisi = null;
+          this.toast.success(`Compte rattaché à ${res.organisme.nom_organisme}.`, 'Organisme');
+        },
+        error: (err) => {
+          this.toast.error(err?.error?.detail || 'Rattachement impossible.', 'Organisme');
+        },
+      });
+  }
+
   onUserAccessSearchInput(): void {
     const query = (this.userAccessSearchQuery || '').trim();
     if (query.length < 2) {
@@ -796,6 +869,8 @@ export class AdminDashboardComponent implements OnInit {
     this.selectedUserAccessLabel = user.label || user.email;
     this.userAccessSearchQuery = this.selectedUserAccessLabel;
     this.userAccessSuggestions = [];
+    this.userOrganismeChoisi = null;
+    this.chargerOrganismes();
     this.loadUserAccessForSelectedUser();
   }
 
