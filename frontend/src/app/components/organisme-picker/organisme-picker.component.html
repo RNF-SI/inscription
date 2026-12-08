@@ -1,0 +1,38 @@
+<div *ngIf="choisi; else recherche" class="d-flex align-items-center gap-2">
+  <span class="badge text-bg-success text-wrap text-start">{{ choisi.nom_organisme }}</span>
+  <button type="button" class="btn btn-link btn-sm p-0" (click)="changer()" [disabled]="disabled">
+    Changer
+  </button>
+</div>
+<ng-template #recherche>
+  <div class="position-relative">
+    <input
+      type="text"
+      class="form-control form-control-sm"
+      [(ngModel)]="query"
+      [placeholder]="placeholder"
+      [disabled]="disabled"
+      (input)="onInput()"
+      (focus)="onFocus()"
+      (blur)="onBlur()"
+      autocomplete="off"
+    />
+    <ul
+      class="list-group position-absolute w-100 shadow-sm"
+      style="z-index: 10; max-height: 16rem; overflow-y: auto;"
+      *ngIf="ouvert && !disabled && query.trim()"
+    >
+      <li
+        class="list-group-item list-group-item-action py-1 small"
+        *ngFor="let org of suggestions"
+        (mousedown)="choisir(org)"
+        style="cursor: pointer;"
+      >
+        {{ org.nom_organisme }}
+      </li>
+      <li class="list-group-item py-1 small text-muted" *ngIf="!suggestions.length">
+        Aucun organisme du référentiel ne correspond.
+      </li>
+    </ul>
+  </div>
+</ng-template>

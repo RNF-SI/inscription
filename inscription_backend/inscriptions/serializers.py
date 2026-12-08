@@ -208,7 +208,7 @@ class SignupSerializer(serializers.Serializer):
     password_confirmation = serializers.CharField(write_only=True)
     remarques = serializers.CharField(allow_blank=True)
     id_organisme = serializers.IntegerField(required=False, allow_null=True)
-    organisme = serializers.CharField(required=False, allow_blank=True)
+    organisme = serializers.CharField(required=False, allow_blank=True, max_length=500)
     champs_addi = serializers.DictField(required=False, default=dict)
     applications = SignupItemSerializer(many=True, required=False, default=list)
 
@@ -307,6 +307,10 @@ class SignupSerializer(serializers.Serializer):
         organisme = None
         if org_id:
             organisme = Organisme.objects.filter(pk=org_id).first()
+        # Le nom tapé dans « Ajouter votre organisme » n'est gardé que s'il n'a pas
+        # été choisi dans la liste : le formulaire peut envoyer les deux, et seul
+        # l'organisme du référentiel compte alors.
+        organisme_saisi = "" if organisme else " ".join((validated_data.get("organisme") or "").split())
 
         cipher = encrypt_text(validated_data["password"])
         rr = RegistrationRequest.objects.create(
@@ -316,6 +320,7 @@ class SignupSerializer(serializers.Serializer):
             first_name=validated_data["prenom_role"],
             last_name=validated_data["nom_role"],
             organisme=organisme,
+            organisme_saisi=organisme_saisi,
             remarks=validated_data["remarques"],
             champs_addi=champs,
             reserve_codes=reserve_codes,

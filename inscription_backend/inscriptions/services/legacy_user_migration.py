@@ -543,7 +543,7 @@ def _resolve_organisme(id_organisme: int | None) -> LegacyOrganismeRow | None:
             id_organisme=org.id_organisme,
             uuid_organisme=org.uuid_organisme or "",
             nom_organisme=org.nom_organisme,
-            keycloak_slug=prov._organisme_slug(org),
+            keycloak_slug=prov.organisme_slug(org),
         )
     for row in load_legacy_organismes():
         if row.id_organisme == id_organisme:

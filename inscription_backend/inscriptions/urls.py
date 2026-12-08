@@ -83,6 +83,7 @@ urlpatterns = [
         "admin/users/<str:user_sub>/application-access/",
         views.AdminUserApplicationAccessView.as_view(),
     ),
+    path("admin/users/<str:user_sub>/organisme/", views.AdminUserOrganismeView.as_view()),
     path("admin/application-admins/", views.AdminApplicationAdminsView.as_view()),
     path(
         "admin/applications/<slug:application_slug>/admins/",

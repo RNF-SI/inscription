@@ -195,7 +195,11 @@ class AdminRegistrationApiTests(BaseApiTestCase):
     def test_super_approve_endpoint(self):
         reg = make_registration()
         auth_client(self.client, self.super_admin)
-        response = self.client.post(f"/api/admin/registration-requests/{reg.public_id}/super-approve/")
+        response = self.client.post(
+            f"/api/admin/registration-requests/{reg.public_id}/super-approve/",
+            {"sans_organisme": True},
+            format="json",
+        )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_super_reject_endpoint(self):

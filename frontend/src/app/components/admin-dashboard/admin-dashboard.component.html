@@ -79,13 +79,48 @@
           <td>{{ r.last_name || '-' }}</td>
           <td>{{ r.first_name || '-' }}</td>
           <td>{{ r.fonction || '-' }}</td>
-          <td>{{ r.organisme || '-' }}</td>
+          <td class="registration-organisme">
+            <ng-container *ngIf="!registrationOrganismeAChoisir(r); else organismeAChoisir">
+              {{ r.organisme || '-' }}
+            </ng-container>
+            <ng-template #organismeAChoisir>
+              <!-- Nom tapé hors liste : il ne désigne aucun organisme tant qu'on ne l'a pas
+                   rapproché du référentiel. Sans choix, le compte naîtrait sans groupe
+                   /organismes/<slug>. -->
+              <div class="small mb-1" *ngIf="r.organisme_saisi">
+                « {{ r.organisme_saisi }} »
+                <span class="badge text-bg-warning">hors liste</span>
+              </div>
+              <div class="small text-muted mb-1" *ngIf="!r.organisme_saisi">Aucun organisme renseigné</div>
+              <ng-container *ngIf="r.status === 'pending_super'">
+                <app-organisme-picker
+                  [organismes]="organismes"
+                  [initialQuery]="r.organisme_saisi"
+                  [disabled]="!!registrationSansOrganismeById[r.public_id] || isRegistrationRowLoading(r.public_id)"
+                  (selected)="onRegistrationOrganismeChoisi(r.public_id, $event)"
+                ></app-organisme-picker>
+                <div class="form-check mt-1" *ngIf="!registrationOrganismeById[r.public_id]">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    [id]="'sans-organisme-' + r.public_id"
+                    [(ngModel)]="registrationSansOrganismeById[r.public_id]"
+                    [disabled]="isRegistrationRowLoading(r.public_id)"
+                  />
+                  <label class="form-check-label small" [for]="'sans-organisme-' + r.public_id">
+                    Valider sans organisme
+                  </label>
+                </div>
+              </ng-container>
+            </ng-template>
+          </td>
           <td>
             <button
               class="btn btn-sm btn-success me-1 btn-with-spinner"
               *ngIf="r.status === 'pending_super'"
-              (click)="approveReg(r.public_id)"
-              [disabled]="isRegistrationRowLoading(r.public_id)"
+              (click)="approveReg(r)"
+              [disabled]="isRegistrationRowLoading(r.public_id) || !canApproveRegistration(r)"
+              [title]="canApproveRegistration(r) ? '' : 'Choisissez l’organisme ou cochez « Valider sans organisme »'"
             >
               <mat-spinner *ngIf="isRegistrationActionLoading(r.public_id, true)" diameter="16"></mat-spinner>
               <span>{{ isRegistrationActionLoading(r.public_id, true) ? 'Envoi…' : 'Valider' }}</span>
@@ -399,6 +434,41 @@
         <p class="mb-2">
           <strong>{{ userAccessData.user.label || userAccessData.user.email }}</strong>
         </p>
+        <div class="mb-3" style="max-width: 42rem;">
+          <label class="form-label mb-1">Organisme</label>
+          <p class="mb-1">
+            <ng-container *ngIf="userAccessData.organisme; else sansOrganisme">
+              {{ userAccessData.organisme.nom_organisme }}
+              <span class="badge text-bg-secondary" *ngIf="userAccessData.organisme.id_organisme === null">
+                hors référentiel
+              </span>
+            </ng-container>
+            <ng-template #sansOrganisme>
+              <span class="badge text-bg-warning">Aucun organisme</span>
+            </ng-template>
+          </p>
+          <div class="d-flex gap-2 align-items-start">
+            <div class="flex-grow-1">
+              <app-organisme-picker
+                [organismes]="organismes"
+                [disabled]="userOrganismeSaving"
+                [value]="userOrganismeChoisi"
+                placeholder="Rattacher à un autre organisme…"
+                (selected)="userOrganismeChoisi = $event"
+              ></app-organisme-picker>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary btn-with-spinner"
+              (click)="saveUserOrganisme()"
+              [disabled]="!userOrganismeChoisi || userOrganismeSaving"
+            >
+              <mat-spinner *ngIf="userOrganismeSaving" diameter="16"></mat-spinner>
+              <span>{{ userOrganismeSaving ? 'Enregistrement…' : 'Rattacher' }}</span>
+            </button>
+          </div>
+          <small class="text-muted">Le compte quitte son organisme actuel, ici et dans la base historique.</small>
+        </div>
         <table class="table table-sm align-middle">
           <thead>
             <tr>

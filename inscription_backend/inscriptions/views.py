@@ -63,6 +63,7 @@ from inscriptions.services import legacy_writer
 from inscriptions.services import mirror
 from inscriptions.services import password_reset as password_reset_svc
 from inscriptions.services import radis as radis_svc
+from inscriptions.services import rattachement_organisme
 from inscriptions.services.legacy_writer import LegacyWriteError
 from inscriptions.services.application_images import ApplicationImageError, remove_application_image, save_application_image
 from inscriptions.services import reserve_notifications as reserve_notify
@@ -1369,6 +1370,8 @@ class AdminRegistrationListView(APIView):
                     "last_name": r.last_name,
                     "fonction": r.remarks,
                     "organisme": r.organisme.nom_organisme if r.organisme else "",
+                    "id_organisme": r.organisme_id,
+                    "organisme_saisi": r.organisme_saisi,
                     "username": r.username,
                     "created_at": r.created_at.isoformat(),
                 }
@@ -1399,13 +1402,40 @@ class AdminRegistrationDetailView(APIView):
                 "first_name": r.first_name,
                 "last_name": r.last_name,
                 "remarks": r.remarks,
+                "organisme": r.organisme.nom_organisme if r.organisme else "",
+                "id_organisme": r.organisme_id,
+                "organisme_saisi": r.organisme_saisi,
                 "reserve_codes": r.reserve_codes,
                 "items": items,
             }
         )
 
 
+def _organisme_choisi(data) -> tuple[Organisme | None, Response | None]:
+    """Lit ``id_organisme`` dans le corps d'une requête d'administration."""
+    raw = data.get("id_organisme") if hasattr(data, "get") else None
+    if raw in (None, ""):
+        return None, None
+    try:
+        id_organisme = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None, Response({"detail": "id_organisme invalide"}, status=400)
+    organisme = Organisme.objects.filter(pk=id_organisme).first()
+    if organisme is None:
+        return None, Response({"detail": "Organisme introuvable"}, status=400)
+    return organisme, None
+
+
 class AdminSuperApproveView(APIView):
+    """Valide une demande, en fixant au besoin l'organisme du compte.
+
+    Corps facultatif : ``id_organisme`` remplace l'organisme de la demande. Une demande
+    **sans organisme du référentiel** — nom tapé hors liste, ou rien du tout — exige
+    l'un de ``id_organisme`` ou ``sans_organisme: true`` : un compte créé sans groupe
+    ``/organismes/<slug>`` n'appartient à aucune structure pour les applications qui
+    lisent Keycloak, et ce choix doit être fait en connaissance de cause.
+    """
+
     permission_classes = [IsKeycloakAuthenticated, IsSuperAdmin]
 
     def post(self, request, public_id):
@@ -1413,8 +1443,23 @@ class AdminSuperApproveView(APIView):
         actor = require_keycloak_user(request)
         if not actor:
             return Response(status=401)
+        organisme, erreur = _organisme_choisi(request.data)
+        if erreur:
+            return erreur
+        if organisme is None and r.organisme_id is None and request.data.get("sans_organisme") is not True:
+            return Response(
+                {
+                    "detail": (
+                        "Cette demande n'a pas d'organisme du référentiel. Choisissez-en un "
+                        "ou confirmez la validation sans organisme."
+                    ),
+                    "code": "organisme_requis",
+                    "organisme_saisi": r.organisme_saisi,
+                },
+                status=400,
+            )
         try:
-            workflows.super_admin_approve(r, actor.sub)
+            workflows.super_admin_approve(r, actor.sub, organisme=organisme)
         except ValueError:
             return Response({"detail": "Statut invalide"}, status=400)
         except workflows.CompteDejaExistant as exc:
@@ -2020,6 +2065,11 @@ class AdminUserApplicationAccessView(APIView):
         apps = list(app_access_svc.si_managed_applications())
         pending_ids = app_access_svc.pending_application_ids_for_user(user_sub)
         rows = app_access_svc.build_user_application_access_rows(apps, group_paths, pending_ids)
+        try:
+            organisme = rattachement_organisme.organisme_du_compte(kc, groups)
+        except KeycloakAdminError as exc:
+            logger.warning("Organisme du compte %s illisible: %s", user_sub, exc)
+            organisme = None
 
         email = (kc_user.get("email") or "").strip()
         first_name = (kc_user.get("firstName") or "").strip()
@@ -2038,6 +2088,14 @@ class AdminUserApplicationAccessView(APIView):
                     "username": username,
                     "label": label,
                 },
+                "organisme": (
+                    {
+                        "id_organisme": organisme.organisme.id_organisme if organisme.organisme else None,
+                        "nom_organisme": organisme.nom,
+                    }
+                    if organisme
+                    else None
+                ),
                 "applications": [
                     {
                         "application": ApplicationSerializer(row["application"]).data,
@@ -2079,3 +2137,38 @@ class AdminUserApplicationAccessView(APIView):
             return Response({"detail": str(exc) or "Échec de la modification Keycloak"}, status=502)
 
         return self.get(request, user_sub)
+
+
+class AdminUserOrganismeView(APIView):
+    """Super-admin : rattacher un compte existant à un organisme du référentiel.
+
+    Rattrape les comptes créés sans organisme. Le compte quitte son organisme
+    précédent : il n'en a qu'un, dans ``t_roles`` comme pour les applications.
+    """
+
+    permission_classes = [IsKeycloakAuthenticated, IsSuperAdmin]
+
+    def put(self, request, user_sub):
+        actor = require_keycloak_user(request)
+        if not actor:
+            return Response(status=401)
+        user_sub = (user_sub or "").strip()
+        if not user_sub:
+            return Response({"detail": "Utilisateur invalide"}, status=400)
+        organisme, erreur = _organisme_choisi(request.data)
+        if erreur:
+            return erreur
+        if organisme is None:
+            return Response({"detail": "id_organisme requis"}, status=400)
+        if not settings.KEYCLOAK_SYNC_ENABLED:
+            return Response({"detail": "Synchronisation Keycloak désactivée"}, status=503)
+        try:
+            kc = KeycloakAdminClient()
+            kc.get_user(user_sub)
+            rattachement_organisme.rattacher(kc, user_sub, organisme, actor.sub)
+        except (KeycloakAdminError, LegacyWriteError) as exc:
+            logger.warning("Rattachement de %s à l'organisme %s impossible: %s", user_sub, organisme.pk, exc)
+            return Response({"detail": "Échec du rattachement à l'organisme"}, status=502)
+        return Response(
+            {"organisme": {"id_organisme": organisme.id_organisme, "nom_organisme": organisme.nom_organisme}}
+        )
