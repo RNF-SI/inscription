@@ -97,8 +97,56 @@
                   [organismes]="organismes"
                   [initialQuery]="r.organisme_saisi"
                   [disabled]="!!registrationSansOrganismeById[r.public_id] || isRegistrationRowLoading(r.public_id)"
+                  [value]="registrationOrganismeById[r.public_id]"
                   (selected)="onRegistrationOrganismeChoisi(r.public_id, $event)"
                 ></app-organisme-picker>
+                <!-- Ce que l'équipe faisait dans UsersHub : ajouter l'organisme absent de
+                     bib_organismes. Le groupe Keycloak suivra à la validation. -->
+                <ng-container *ngIf="!registrationOrganismeById[r.public_id] && !registrationSansOrganismeById[r.public_id]">
+                  <button
+                    type="button"
+                    class="btn btn-link btn-sm p-0 mt-1"
+                    *ngIf="creationOrganismeNomById[r.public_id] === undefined"
+                    (click)="ouvrirCreationOrganisme(r)"
+                    [disabled]="isRegistrationRowLoading(r.public_id)"
+                  >
+                    L’organisme n’existe pas ? Le créer
+                  </button>
+                  <div class="border rounded p-2 mt-1 bg-light" *ngIf="creationOrganismeNomById[r.public_id] !== undefined">
+                    <label class="form-label small mb-1" [for]="'nouvel-organisme-' + r.public_id">
+                      Nom du nouvel organisme
+                    </label>
+                    <input
+                      class="form-control form-control-sm"
+                      [id]="'nouvel-organisme-' + r.public_id"
+                      [(ngModel)]="creationOrganismeNomById[r.public_id]"
+                      [disabled]="creationOrganismeEnCours === r.public_id"
+                    />
+                    <small class="text-muted d-block mt-1">
+                      Vérifiez l’orthographe : ce nom sera visible dans toutes les applications RNF.
+                      S’il gère une réserve, créez-le plutôt dans RADIS puis synchronisez (onglet Référentiel).
+                    </small>
+                    <div class="d-flex gap-2 mt-2">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-primary btn-with-spinner"
+                        (click)="creerOrganisme(r)"
+                        [disabled]="(creationOrganismeNomById[r.public_id] || '').trim().length < 3 || creationOrganismeEnCours === r.public_id"
+                      >
+                        <mat-spinner *ngIf="creationOrganismeEnCours === r.public_id" diameter="16"></mat-spinner>
+                        <span>{{ creationOrganismeEnCours === r.public_id ? 'Création…' : 'Créer l’organisme' }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        (click)="fermerCreationOrganisme(r.public_id)"
+                        [disabled]="creationOrganismeEnCours === r.public_id"
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
                 <div class="form-check mt-1" *ngIf="!registrationOrganismeById[r.public_id]">
                   <input
                     class="form-check-input"

@@ -63,6 +63,7 @@ from inscriptions.services import legacy_writer
 from inscriptions.services import mirror
 from inscriptions.services import password_reset as password_reset_svc
 from inscriptions.services import radis as radis_svc
+from inscriptions.services import creation_organisme
 from inscriptions.services import rattachement_organisme
 from inscriptions.services.legacy_writer import LegacyWriteError
 from inscriptions.services.application_images import ApplicationImageError, remove_application_image, save_application_image
@@ -2171,4 +2172,36 @@ class AdminUserOrganismeView(APIView):
             return Response({"detail": "Échec du rattachement à l'organisme"}, status=502)
         return Response(
             {"organisme": {"id_organisme": organisme.id_organisme, "nom_organisme": organisme.nom_organisme}}
+        )
+
+
+class AdminOrganismeCreateView(APIView):
+    """Super-admin : ajouter au référentiel un organisme qui n'y est pas.
+
+    Écrit ``bib_organismes`` puis le référentiel local (voir
+    ``services/creation_organisme.py``). Un nom déjà connu renvoie l'organisme
+    existant (200) au lieu d'en créer un second ; une création répond 201.
+    """
+
+    permission_classes = [IsKeycloakAuthenticated, IsSuperAdmin]
+
+    def post(self, request):
+        actor = require_keycloak_user(request)
+        if not actor:
+            return Response(status=401)
+        nom = request.data.get("nom_organisme") if hasattr(request.data, "get") else ""
+        try:
+            resultat = creation_organisme.creer_organisme(str(nom or ""), actor.sub)
+        except creation_organisme.CreationImpossible as exc:
+            return Response({"detail": exc.message}, status=400)
+        except (KeycloakAdminError, LegacyWriteError) as exc:
+            logger.warning("Création de l'organisme « %s » impossible: %s", nom, exc)
+            return Response({"detail": "Échec de la création de l'organisme"}, status=502)
+        org = resultat.organisme
+        return Response(
+            {
+                "organisme": {"id_organisme": org.id_organisme, "nom_organisme": org.nom_organisme},
+                "statut": resultat.statut,
+            },
+            status=201 if resultat.statut != creation_organisme.STATUT_EXISTANT else 200,
         )

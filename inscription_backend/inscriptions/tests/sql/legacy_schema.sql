@@ -239,5 +239,9 @@ CREATE TRIGGER tri_sync_table_t_roles AFTER INSERT OR UPDATE OR DELETE ON utilis
 -- --- Jeu d'essai -------------------------------------------------------------
 
 INSERT INTO utilisateurs.bib_organismes (id_organisme, nom_organisme) VALUES (1, 'RNF test');
+-- L'identifiant explicite n'avance pas la séquence : sans ce setval, la première
+-- création d'organisme reprendrait l'id 1 et échouerait sur la clé primaire.
+SELECT setval(pg_get_serial_sequence('utilisateurs.bib_organismes', 'id_organisme'),
+              (SELECT max(id_organisme) FROM utilisateurs.bib_organismes));
 INSERT INTO ref_geo.l_areas (id_type, area_code, area_name) VALUES
     (5, 'RNN41', 'Grand Lieu'), (5, 'RNN99', 'Camargue');

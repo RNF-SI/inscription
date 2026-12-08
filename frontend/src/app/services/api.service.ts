@@ -371,6 +371,16 @@ export class ApiService {
     return this.http.get<OrganismeRefDto[]>(`${environment.apiUrl}/organismes/`);
   }
 
+  /** Ajoute au référentiel (bib_organismes puis plateforme) un organisme qui n'y est pas. */
+  createOrganisme(
+    nomOrganisme: string
+  ): Observable<{ organisme: OrganismeRefDto; statut: 'cree' | 'adopte' | 'existant' }> {
+    return this.http.post<{ organisme: OrganismeRefDto; statut: 'cree' | 'adopte' | 'existant' }>(
+      `${environment.apiUrl}/admin/organismes/`,
+      { nom_organisme: nomOrganisme }
+    );
+  }
+
   setUserOrganisme(userSub: string, idOrganisme: number): Observable<{ organisme: OrganismeRefDto }> {
     return this.http.put<{ organisme: OrganismeRefDto }>(
       `${environment.apiUrl}/admin/users/${encodeURIComponent(userSub)}/organisme/`,
