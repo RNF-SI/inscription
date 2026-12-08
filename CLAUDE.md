@@ -92,7 +92,9 @@ Autres commandes de gestion : `promote_super --email=…`, `import_application_i
 se limite à reposer l'attribut `legacy_id_role`), `audit_identifiants` (lecture seule :
 comptes dont l'identifiant Keycloak diffère de l'identifiant historique, `--csv` pour la
 liste complète), `aligner_identifiants_annuaire` (écrit dans `t_roles` l'identifiant
-Keycloak des comptes fédérés — rapport seul, `--apply` pour écrire).
+Keycloak des comptes fédérés — rapport seul, `--apply` pour écrire),
+`rattraper_reglages_par_defaut` (ajoute aux groupes et au rôle par défaut du royaume les
+comptes qui en manquent — `--a-blanc` d'abord, `--compte <sub>` pour un essai, rejouable).
 
 ### Frontend (`frontend/`)
 
@@ -192,7 +194,7 @@ Keycloak ne l'accepte que par un chemin particulier. `POST /users` **ignore** le
 changer. Seul `POST /admin/realms/<realm>/partialImport` respecte l'`id` fourni, d'où
 `KeycloakAdminClient._create_user_with_id()`, emprunté dès que `create_user(user_id=…)`
 est appelé. Il emporte le mot de passe (en clair, qu'il hache, ou en hash importé), les
-groupes, les attributs, `requiredActions` et `emailVerified`. Trois particularités :
+groupes, les attributs, `requiredActions` et `emailVerified`. Quatre particularités :
 
 - `ifResourceExists` reste à **`FAIL`**. `OVERWRITE` réécrit bien l'`id` d'un compte
   existant, mais en supprimant et recréant : tout ce que la charge utile ne redonne pas
@@ -204,6 +206,19 @@ groupes, les attributs, `requiredActions` et `emailVerified`. Trois particularit
 - Ce chemin **ne passe pas les validateurs d'identifiant du realm** (un espace y est
   accepté, replié en minuscules) mais applique bien la déclaration des attributs du
   profil utilisateur.
+- Il **ne pose ni les groupes par défaut ni le rôle par défaut du royaume**, que
+  `POST /users` donne de lui-même. Constaté le 2026-12-08 : sans « Grp_cicada », groupe
+  par défaut porteur du rôle `cicada`, CICADA refusait les comptes créés par la
+  plateforme. `_create_user_with_id()` les lit donc dans le royaume
+  (`reglages_par_defaut()` : `defaultRole` de `GET /admin/realms/<royaume>` et
+  `GET …/default-groups`) et les met dans la même charge utile (`groups`,
+  `realmRoles`) — une seule écriture, rien à compenser. Aucun nom n'est écrit en dur.
+  **Le compte de service doit avoir `view-realm`** : sans lui, `defaultRole` manque à la
+  réponse, et la création est refusée plutôt que de produire un compte que les
+  applications rejetteraient. Les comptes créés avant se rattrapent par
+  `rattraper_reglages_par_defaut`. ⚠️ Le rôle par défaut confère souvent
+  `manage-account` : le retirer de ses composites (voir le mot de passe, plus bas),
+  sinon chaque compte qui le reçoit peut changer son mot de passe dans Keycloak seul.
 
 Les comptes qui existaient déjà dans le realm — l'équipe, fédérée depuis l'annuaire —
 ne peuvent pas être réidentifiés : leur `id` est antérieur. Ils portent donc

@@ -17,7 +17,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from inscriptions.keycloak_client import KeycloakAdminClient, KeycloakAdminError
+from inscriptions.keycloak_client import KeycloakAdminClient, KeycloakAdminError, ReglagesParDefaut
 from inscriptions.services import legacy_user_migration as migration
 from inscriptions.services import legacy_writer, workflows
 from inscriptions.services.mirror import LEGACY_ID_ROLE_ATTRIBUTE, UUID_ROLE_ATTRIBUTE
@@ -41,6 +41,17 @@ def reponse(status, payload=None):
     return r
 
 
+#: Réglages par défaut d'un royaume sans groupe par défaut : ce que voient les tests
+#: qui ne portent pas sur eux (``test_reglages_par_defaut`` les couvre).
+SANS_GROUPE_PAR_DEFAUT = ReglagesParDefaut(groupes=(), role={"id": "r1", "name": "default-roles-test"})
+
+
+def sans_groupe_par_defaut(test):
+    patcher = mock.patch.object(KeycloakAdminClient, "reglages_par_defaut", return_value=SANS_GROUPE_PAR_DEFAUT)
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 def rapport_ajout(user_id):
     return {"added": 1, "overwritten": 0, "skipped": 0, "results": [{"id": user_id}]}
 
@@ -50,6 +61,7 @@ class CheminDeCreationTests(SimpleTestCase):
 
     def setUp(self):
         self.kc = KeycloakAdminClient()
+        sans_groupe_par_defaut(self)
 
     def _creer(self, reponses, **kwargs):
         with mock.patch.object(KeycloakAdminClient, "_post", side_effect=reponses) as post:
@@ -103,6 +115,7 @@ class EchecsDuPartialImportTests(SimpleTestCase):
 
     def setUp(self):
         self.kc = KeycloakAdminClient()
+        sans_groupe_par_defaut(self)
 
     def _attendre(self, reponse_kc):
         with mock.patch.object(KeycloakAdminClient, "_post", return_value=reponse_kc):

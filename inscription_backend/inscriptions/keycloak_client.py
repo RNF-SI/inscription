@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Optional
 
 import requests
@@ -15,6 +16,26 @@ class KeycloakAdminError(Exception):
         self.code = code
         self.detail = detail or code
         super().__init__(self.detail)
+
+
+@dataclass(frozen=True)
+class ReglagesParDefaut:
+    """Ce que Keycloak donne de lui-même à un compte créé par ``POST /users``.
+
+    Lu dans le royaume, jamais écrit en dur : les groupes par défaut (« Grp_cicada »
+    en production, qui porte le rôle ``cicada``) et le rôle composite par défaut
+    (``default-roles-<royaume>``) se règlent dans la console, ce code n'a pas à
+    connaître leurs noms.
+    """
+
+    #: ``(id, chemin)`` de chaque groupe par défaut.
+    groupes: tuple[tuple[str, str], ...]
+    #: Représentation du rôle par défaut : ``id`` et ``name`` au moins.
+    role: dict
+
+    @property
+    def chemins_groupes(self) -> list[str]:
+        return [chemin for _, chemin in self.groupes]
 
 
 class KeycloakAdminClient:
@@ -35,6 +56,8 @@ class KeycloakAdminClient:
         # que l'import ne traite son premier compte. Les vues instancient un client
         # par requête : la mémorisation y est donc de très courte durée.
         self._groups_cache: dict[str, list[dict]] = {}
+        # Lus une fois par client : l'import crée des centaines de comptes d'affilée.
+        self._reglages_par_defaut: ReglagesParDefaut | None = None
 
     @property
     def _admin_base(self) -> str:
@@ -488,12 +511,32 @@ class KeycloakAdminClient:
         recrée, en perdant tout ce que la charge utile ne redonne pas — mots de
         passe et appartenances aux groupes comprises.
 
+        Les groupes et le rôle par défaut du royaume, que ``POST /users`` pose de
+        lui-même et que ce chemin omet, sont ajoutés à la charge utile.
+
         Attention : ce chemin ne passe pas les validateurs d'identifiant du realm
         (un espace y est accepté, puis replié en minuscules), mais il applique bien
         la déclaration des attributs du profil utilisateur — un attribut non déclaré
         est jeté silencieusement, comme ailleurs.
         """
-        payload = {"ifResourceExists": "FAIL", "users": [{**body, "id": user_id}]}
+        # Ce chemin crée le compte sans les réglages par défaut du royaume — Keycloak
+        # l'ajoute avec addDefaultRoles=false. Constaté en production le 2026-12-08 :
+        # le compte n'entrait pas dans « Grp_cicada », groupe par défaut porteur du
+        # rôle cicada, et CICADA le refusait. Les groupes et le rôle par défaut vont
+        # donc dans la même charge utile : Keycloak les applique dans la même écriture,
+        # il n'y a pas d'état intermédiaire à compenser. Faute de pouvoir les lire,
+        # le compte n'est pas créé plutôt que créé incomplet.
+        defauts = self.reglages_par_defaut()
+        user = {**body, "id": user_id}
+        groupes = list(body.get("groups") or [])
+        groupes += [c for c in defauts.chemins_groupes if c not in groupes]
+        if groupes:
+            user["groups"] = groupes
+        roles = list(body.get("realmRoles") or [])
+        if defauts.role["name"] not in roles:
+            roles.append(defauts.role["name"])
+        user["realmRoles"] = roles
+        payload = {"ifResourceExists": "FAIL", "users": [user]}
         r = self._post("/partialImport", json=payload)
         if r.status_code == 409:
             logger.info("partialImport 409 pour %r", body.get("username"))
@@ -517,6 +560,67 @@ class KeycloakAdminClient:
             logger.error("partialImport a rendu l'id %r au lieu de %r", obtenu, user_id)
             raise KeycloakAdminError("create_user_id_mismatch")
         return obtenu
+
+    def reglages_par_defaut(self) -> ReglagesParDefaut:
+        """Lit les groupes par défaut et le rôle par défaut du royaume.
+
+        Routes vérifiées sur Keycloak 26.3 : ``GET /admin/realms/<royaume>`` porte
+        ``defaultRole`` (représentation du rôle composite) et
+        ``GET /admin/realms/<royaume>/default-groups`` la liste des groupes. Les deux
+        exigent ``view-realm`` sur le compte de service : sans ce droit, la première
+        ne renvoie qu'une représentation réduite, sans ``defaultRole``. C'est traité
+        comme une erreur — créer le compte quand même le laisserait refusé par les
+        applications.
+        """
+        if self._reglages_par_defaut is not None:
+            return self._reglages_par_defaut
+        r = self._get("")
+        if r.status_code != 200:
+            raise KeycloakAdminError(f"realm_defaults:{r.status_code}", "Réglages par défaut du royaume illisibles.")
+        role = (r.json() or {}).get("defaultRole") or {}
+        if not role.get("id") or not role.get("name"):
+            raise KeycloakAdminError(
+                "realm_defaults:default_role_unreadable",
+                "Rôle par défaut du royaume illisible : le compte de service a-t-il view-realm ?",
+            )
+        g = self._get("/default-groups")
+        if g.status_code != 200:
+            raise KeycloakAdminError(f"realm_defaults:default_groups:{g.status_code}", "Groupes par défaut illisibles.")
+        groupes = []
+        for groupe in g.json() or []:
+            if not groupe.get("id") or not groupe.get("path"):
+                raise KeycloakAdminError("realm_defaults:default_groups:incomplete")
+            groupes.append((groupe["id"], groupe["path"]))
+        self._reglages_par_defaut = ReglagesParDefaut(groupes=tuple(groupes), role={"id": role["id"], "name": role["name"]})
+        return self._reglages_par_defaut
+
+    def list_role_user_ids(self, role_name: str, page_size: int = 200) -> set[str]:
+        """Comptes portant directement un rôle du royaume (``GET /roles/<nom>/users``)."""
+        out: set[str] = set()
+        first = 0
+        while True:
+            r = self._get(f"/roles/{requests.utils.quote(role_name, safe='')}/users?first={first}&max={page_size}")
+            if r.status_code != 200:
+                raise KeycloakAdminError(f"list_role_users:{r.status_code}")
+            batch = r.json() or []
+            out.update(u["id"] for u in batch if u.get("id"))
+            if len(batch) < page_size:
+                break
+            first += page_size
+        return out
+
+    def role_composites(self, role_id: str) -> list[dict]:
+        """Rôles qu'un rôle composite confère (``GET /roles-by-id/<id>/composites``)."""
+        r = self._get(f"/roles-by-id/{role_id}/composites")
+        if r.status_code != 200:
+            raise KeycloakAdminError(f"role_composites:{r.status_code}")
+        return r.json() or []
+
+    def add_realm_role(self, user_id: str, role: dict) -> None:
+        """Donne un rôle du royaume à un compte. Sans effet s'il l'a déjà."""
+        r = self._post(f"/users/{user_id}/role-mappings/realm", json=[{"id": role["id"], "name": role["name"]}])
+        if r.status_code not in (200, 204):
+            raise KeycloakAdminError(f"add_realm_role:{r.status_code}:{r.text[:200]}")
 
     def delete_user(self, user_id: str) -> None:
         """Supprime un compte Keycloak.
