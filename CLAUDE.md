@@ -491,6 +491,17 @@ validation : `super-approve/` exige, pour toute demande sans organisme du réfé
 `t_roles.id_organisme` puis remplace le groupe `/organismes/<slug>` — un compte n'a qu'un
 organisme. L'écran est dans l'onglet « Droits d'accès ».
 
+**Un organisme absent du référentiel se crée à la validation** (« Le créer », sous le
+sélecteur), par `POST /api/admin/organismes/` (`services/creation_organisme.py`). C'est
+l'étape que l'équipe faisait autrefois dans UsersHub, qui n'est plus utilisé. Même ordre
+que la synchronisation RADIS : `bib_organismes` d'abord (la séquence donne
+l'`id_organisme`), puis le référentiel local ; une ligne historique de même nom est
+adoptée, un nom déjà au référentiel renvoie l'existant. Aucun groupe Keycloak n'est
+créé à ce moment : il naît à la validation, au premier membre. Le `keycloak_slug` est
+suffixé de l'`id_organisme` s'il est déjà pris, ici ou dans Keycloak — deux organismes
+sur un même groupe se réécriraient leurs attributs. Un gestionnaire de réserve doit
+plutôt être créé dans RADIS.
+
 Les demandes d'accès ultérieures d'un utilisateur déjà inscrit réutilisent `AccessRequestItem`
 avec `origin=additional` (`create_additional_access_request`), sans `RegistrationRequest`.
 

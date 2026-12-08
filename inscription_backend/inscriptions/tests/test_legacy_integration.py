@@ -165,6 +165,50 @@ class LegacyIntegrationTests(TestCase):
         trouve = legacy_writer.find_organisme(nom_organisme="mairie de sélestat")
         self.assertEqual(trouve.id_organisme, cree.id_organisme)
 
+    def test_update_role_organisme_propage_aux_bases_satellites(self):
+        """Rattachement après coup : t_roles et ses copies changent d'organisme."""
+        autre = legacy_writer.create_organisme(nom_organisme="Syndicat des essais")
+        role = self._create()
+        legacy_writer.update_role_organisme(role.id_role, autre.id_organisme)
+        self.assertEqual(
+            self._query("SELECT id_organisme FROM utilisateurs.t_roles WHERE id_role = %s", [role.id_role]),
+            [(autre.id_organisme,)],
+        )
+        for schema in ("utilisateurs_saisie", "utilisateurs_sinp"):
+            self.assertEqual(
+                self._query(f"SELECT id_organisme FROM {schema}.t_roles WHERE id_role = %s", [role.id_role]),
+                [(autre.id_organisme,)],
+                schema,
+            )
+
+    def test_creation_organisme_puis_compte_qui_le_reference(self):
+        """L'organisme créé par un super-admin est utilisable aussitôt par t_roles."""
+        from inscriptions.models import Organisme
+        from inscriptions.services import creation_organisme
+
+        r = creation_organisme.creer_organisme("  Syndicat   des essais ", "actor")
+        self.assertEqual(r.statut, creation_organisme.STATUT_CREE)
+        self.assertEqual(
+            self._query(
+                "SELECT nom_organisme, uuid_organisme::text FROM utilisateurs.bib_organismes WHERE id_organisme = %s",
+                [r.organisme.id_organisme],
+            ),
+            [("Syndicat des essais", r.organisme.uuid_organisme)],
+        )
+        role = self._create(id_organisme=r.organisme.id_organisme)
+        self.assertTrue(role.id_role)
+        # Rejouée, la création ne duplique rien : le nom est déjà au référentiel.
+        r2 = creation_organisme.creer_organisme("syndicat des ESSAIS", "actor")
+        self.assertEqual((r2.statut, r2.organisme.pk), (creation_organisme.STATUT_EXISTANT, r.organisme.pk))
+        # Ligne historique présente mais pas ici (posée à la main) : adoptée, pas recréée.
+        Organisme.objects.filter(pk=r.organisme.pk).delete()
+        r3 = creation_organisme.creer_organisme("Syndicat des essais", "actor")
+        self.assertEqual((r3.statut, r3.organisme.pk), (creation_organisme.STATUT_ADOPTE, r.organisme.pk))
+        self.assertEqual(
+            self._query("SELECT count(*) FROM utilisateurs.bib_organismes WHERE nom_organisme = 'Syndicat des essais'"),
+            [(1,)],
+        )
+
     def test_create_role_returns_the_row_uuid(self):
         """L'uuid_role remonté devient l'identifiant du compte Keycloak : s'il ne
         correspondait pas à la ligne, le « sub » des jetons ne joindrait rien."""

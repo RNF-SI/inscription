@@ -66,6 +66,9 @@ export class AdminDashboardComponent implements OnInit {
   registrationOrganismeById: Record<string, OrganismeRefDto | null> = {};
   /** Validation sans organisme confirmée explicitement. */
   registrationSansOrganismeById: Record<string, boolean> = {};
+  /** Formulaire « Créer l'organisme » ouvert, avec le nom en cours de saisie. */
+  creationOrganismeNomById: Record<string, string | undefined> = {};
+  creationOrganismeEnCours: string | null = null;
   pending: {
     kind: string;
     item_id: number;
@@ -249,6 +252,52 @@ export class AdminDashboardComponent implements OnInit {
     if (org) {
       this.registrationSansOrganismeById[publicId] = false;
     }
+  }
+
+  ouvrirCreationOrganisme(r: AdminRegistrationDto): void {
+    this.creationOrganismeNomById[r.public_id] = r.organisme_saisi || '';
+  }
+
+  fermerCreationOrganisme(publicId: string): void {
+    delete this.creationOrganismeNomById[publicId];
+  }
+
+  creerOrganisme(r: AdminRegistrationDto): void {
+    const nom = (this.creationOrganismeNomById[r.public_id] || '').trim().replace(/\s+/g, ' ');
+    if (nom.length < 3 || this.creationOrganismeEnCours) {
+      return;
+    }
+    const ok = window.confirm(
+      `Ajouter « ${nom} » au référentiel des organismes ?\n\n` +
+        'Il sera créé dans la base historique et proposé dans les listes de toutes les applications RNF.'
+    );
+    if (!ok) {
+      return;
+    }
+    this.creationOrganismeEnCours = r.public_id;
+    this.api
+      .createOrganisme(nom)
+      .pipe(finalize(() => (this.creationOrganismeEnCours = null)))
+      .subscribe({
+        next: ({ organisme, statut }) => {
+          if (!this.organismes.some((o) => o.id_organisme === organisme.id_organisme)) {
+            this.organismes = [...this.organismes, organisme].sort((a, b) =>
+              a.nom_organisme.localeCompare(b.nom_organisme, 'fr')
+            );
+          }
+          this.onRegistrationOrganismeChoisi(r.public_id, organisme);
+          this.fermerCreationOrganisme(r.public_id);
+          const messages = {
+            cree: `Organisme « ${organisme.nom_organisme} » créé et sélectionné.`,
+            adopte: `« ${organisme.nom_organisme} » existait déjà dans la base historique : il a été repris et sélectionné.`,
+            existant: `« ${organisme.nom_organisme} » était déjà dans le référentiel : il a été sélectionné.`,
+          };
+          this.toast.success(messages[statut], 'Organisme');
+        },
+        error: (err) => {
+          this.toast.error(err?.error?.detail || 'Création de l’organisme impossible.', 'Organisme');
+        },
+      });
   }
 
   approveReg(r: AdminRegistrationDto) {
