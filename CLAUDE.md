@@ -336,6 +336,16 @@ jeton est stockée ; et le jeton est à usage unique, invalidé avec les autres 
 attente du même compte. Les deux routes doivent rester dans `isPublicApiRequest` de
 l'intercepteur HTTP.
 
+L'ancienne adresse **`POST /api/login/recovery`** (servie autrefois par le backend Flask)
+est rouverte et mène au même parcours (`AncienLienRecuperationView`) : le module
+`home-rnf` figé dans les anciennes applications (Valeurs ajoutées…) l'appelle depuis son
+écran « Mot de passe oublié », qui répondait 404 depuis la bascule. Elle garde l'ancien
+format (`{"email"}` en entrée, `{"msg"}` en sortie, erreurs comprises), existe avec et
+sans barre finale, et c'est la seule route ouverte à **toute origine**
+(`ROUTES_OUVERTES_A_TOUTE_ORIGINE`, signal `check_request_enabled` de
+django-cors-headers, dans `apps.py`) : on ne tient pas la liste des applications qui
+l'appellent, et elle ne révèle ni n'autorise rien de plus qu'un appel direct.
+
 Pour tester sur une copie de production, il faut d'abord **remplacer toutes les tables
 distantes par des tables locales** : un `pg_dump` emporte `CREATE SERVER`, `CREATE USER
 MAPPING` et `CREATE FOREIGN TABLE`, donc la copie écrit vers les cibles d'origine. Ne
