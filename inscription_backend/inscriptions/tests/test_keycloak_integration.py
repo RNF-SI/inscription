@@ -73,3 +73,72 @@ class KeycloakIntegrationTests(TestCase):
         groups = self.kc.get_user_groups(user_id)
         paths = {g.get("path", "") for g in groups}
         self.assertTrue(any(slug in p for p in paths), msg=f"paths={paths}")
+
+
+@skipUnless(_safe_realm(), "KEYCLOAK_TEST_INTEGRATION=1 et KEYCLOAK_REALM hors prod requis")
+class ReglagesParDefautIntegrationTests(TestCase):
+    """Un compte créé par ``partialImport`` doit recevoir groupes et rôle par défaut.
+
+    Constaté en production le 2026-12-08 : sans « Grp_cicada », groupe par défaut,
+    CICADA refusait les comptes créés par la plateforme. Le test pose un groupe par
+    défaut temporaire (il faut ``manage-realm`` au compte de service), compare les
+    trois chemins de création, puis remet le royaume en l'état.
+    """
+
+    def setUp(self):
+        import requests
+
+        self.kc = KeycloakAdminClient()
+        self.h = uuid.uuid4().hex[:8]
+        r = self.kc._post("/groups", json={"name": f"essai-defaut-{self.h}"})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.gid = r.headers["Location"].rstrip("/").split("/")[-1]
+        self.addCleanup(self.kc._delete, f"/groups/{self.gid}")
+        r = self.kc._request(requests.put, f"/default-groups/{self.gid}")
+        if r.status_code == 403:
+            raise SkipTest("manage-realm requis pour poser un groupe par défaut temporaire")
+        self.assertIn(r.status_code, (200, 204), r.text)
+        self.addCleanup(self.kc._delete, f"/default-groups/{self.gid}")
+        self.chemin = f"/essai-defaut-{self.h}"
+        self.role = self.kc.reglages_par_defaut().role["name"]
+
+    def _etat(self, uid):
+        groupes = {g["path"] for g in self.kc.get_user_groups(uid)}
+        roles = {r["name"] for r in self.kc._get(f"/users/{uid}/role-mappings/realm").json()}
+        return self.chemin in groupes, self.role in roles
+
+    def _creer(self, nom, **kwargs):
+        uid = self.kc.create_user(
+            username=f"{nom}-{self.h}", email=f"{nom}-{self.h}@example.org",
+            first_name="Essai", last_name="Défaut", password="Essai-2026-defaut!", **kwargs,
+        )
+        self.addCleanup(self.kc.delete_user, uid)
+        return uid
+
+    def _partial_import_brut(self, nom):
+        """Le chemin d'avant la correction : partialImport sans réglages."""
+        uid = str(uuid.uuid4())
+        r = self.kc._post("/partialImport", json={"ifResourceExists": "FAIL", "users": [{
+            "id": uid, "username": f"{nom}-{self.h}", "email": f"{nom}-{self.h}@example.org", "enabled": True,
+        }]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.addCleanup(self.kc.delete_user, uid)
+        return uid
+
+    def test_post_users_pose_les_reglages_et_partialimport_brut_non(self):
+        self.assertEqual(self._etat(self._creer("essai-post")), (True, True))
+        self.assertEqual(self._etat(self._partial_import_brut("essai-brut")), (False, False))
+
+    def test_creation_avec_id_impose_recoit_les_reglages(self):
+        uid = self._creer("essai-id", user_id=str(uuid.uuid4()))
+        self.assertEqual(self._etat(uid), (True, True))
+
+    def test_rattrapage_d_un_compte_incomplet(self):
+        from inscriptions.services import reglages_par_defaut
+
+        uid = self._partial_import_brut("essai-rattrapage")
+        rapport = reglages_par_defaut.comptes_incomplets(self.kc, sub=uid)
+        self.assertEqual(len(rapport.manques), 1)
+        reglages_par_defaut.appliquer(self.kc, rapport)
+        self.assertEqual(self._etat(uid), (True, True))
+        self.assertEqual(reglages_par_defaut.comptes_incomplets(self.kc, sub=uid).manques, [])

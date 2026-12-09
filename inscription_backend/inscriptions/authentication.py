@@ -151,8 +151,11 @@ class KeycloakJWTAuthentication(BaseAuthentication):
             except jwt.MissingRequiredClaimError as exc:
                 # Jeton sans `aud` du tout. Keycloak n'en émet pas quand le compte n'a
                 # aucun rôle sur un autre client — c'est le cas des comptes créés par
-                # `partialImport`, qui ne reçoivent pas `default-roles-<realm>` et donc
-                # pas les rôles du client `account`. Constaté à la bascule du
+                # `partialImport` avant le 2026-12-08, qui ne recevaient pas
+                # `default-roles-<realm>` et donc pas les rôles du client `account`
+                # (posé depuis à la création, et par `rattraper_reglages_par_defaut`).
+                # Le repli reste utile : un compte non rattrapé, ou un rôle par défaut
+                # qui ne conférerait plus aucun rôle de client. Constaté à la bascule du
                 # 2026-11-03 : les 943 comptes repris étaient refusés en 403 sur
                 # /api/me/ avec « Token is missing the "aud" claim », tandis que les
                 # comptes d'annuaire passaient.
