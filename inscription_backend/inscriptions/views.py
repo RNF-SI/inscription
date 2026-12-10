@@ -768,6 +768,32 @@ class PasswordResetRequestView(APIView):
         )
 
 
+class AncienLienRecuperationView(PasswordResetRequestView):
+    """``POST /api/login/recovery`` : la route de l'ancien backend Flask, rouverte.
+
+    Le module ``home-rnf`` figé dans les anciennes applications (Valeurs ajoutées…)
+    appelle encore cette adresse depuis son écran « Mot de passe oublié ». Depuis la
+    bascule, elle répondait 404 et aucun courriel ne partait. Elle déclenche désormais
+    le parcours actuel, qui écrit le mot de passe dans ``t_roles`` et dans Keycloak.
+
+    L'ancien format est conservé : ``{"email": …}`` en entrée, ``{"msg": …}`` en
+    sortie, y compris en erreur — c'est ``error.error.msg`` que l'écran affiche.
+    """
+
+    def post(self, request):
+        ser = PasswordResetRequestSerializer(data=request.data)
+        if not ser.is_valid():
+            return Response({"msg": "Adresse e-mail invalide."}, status=status.HTTP_400_BAD_REQUEST)
+        password_reset_svc.request_reset(ser.validated_data["email"])
+        return Response({"msg": "Si un compte existe pour cette adresse, un lien vient d'être envoyé."})
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if isinstance(response.data, dict) and "detail" in response.data:
+            response.data = {"msg": str(response.data["detail"])}
+        return response
+
+
 class PasswordResetConfirmView(APIView):
     """Réinitialisation par jeton. Route publique, limitée en débit."""
 
